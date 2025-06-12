@@ -40,6 +40,26 @@ async function run() {
             res.send(foods);
         });
 
+        // get operation for find a food by id
+        app.get('/foods/:id', async (req, res) => {
+            const id = req.params.id;
+            const query = { _id: new ObjectId(id) };
+            const food = await resturantCollection.findOne(query);
+            res.send(food);
+        });
+
+        // get operation for find foods by logged in user email
+        app.get('/foods', async (req, res) => {
+            const email = req.query.email;
+            // const query = email ? { email: email } : {};
+            const query = {
+                foods: email
+            };
+            const cursor = resturantCollection.find(query);
+            const foods = await cursor.toArray();
+            res.send(foods);
+        });
+
         // post option for add a food
         app.post('/foods', async (req, res) => {
             const food = req.body;
@@ -47,12 +67,22 @@ async function run() {
             res.send(result);
         });
 
-        // get operation for find a food by id
-        app.get('/foods/:id', async (req, res) => {
+        // put operation for update a food
+        app.put('/foods/:id', async (req, res) => {
             const id = req.params.id;
-            const query = { _id: new ObjectId(id) };
-            const food = await resturantCollection.findOne(query);
-            res.send(food);
+            const food = req.body;
+            const filter = { _id: new ObjectId(id) };
+            const options = { upsert: true };
+            const updateDoc = {
+                $set: {
+                    name: food.name,
+                    price: food.price,
+                    description: food.description,
+                    image: food.image
+                },
+            };
+            const result = await resturantCollection.updateOne(filter, updateDoc, options);
+            res.send(result);
         });
 
         // Send a ping to confirm a successful connection
