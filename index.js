@@ -32,6 +32,9 @@ async function run() {
         // find resturant collection
         const resturantCollection = client.db("resturentManagement").collection("foods");
 
+        // find order collection
+        const orderCollection = client.db("resturentManagement").collection("orders");
+
         // get opertion for find all foods
         app.get('/foods', async (req, res) => {
             const query = {};
@@ -49,15 +52,30 @@ async function run() {
         });
 
         // get operation for find foods by logged in user email
+        // app.get('/foods', async (req, res) => {
+        //     const email = req.query.email;
+        //     // const query = email ? { email: email } : {};
+        //     const query = {
+        //         foods: email
+        //     };
+        //     const cursor = resturantCollection.find(query);
+        //     const foods = await cursor.toArray();
+        //     res.send(foods);
+        // });
+
+        // ✅ Get all foods added by the logged-in user
         app.get('/foods', async (req, res) => {
             const email = req.query.email;
-            // const query = email ? { email: email } : {};
-            const query = {
-                foods: email
-            };
-            const cursor = resturantCollection.find(query);
-            const foods = await cursor.toArray();
-            res.send(foods);
+
+            const query = email ? { email: email } : {};
+
+            try {
+                const foods = await resturantCollection.find(query).toArray();
+                res.send(foods);
+            } catch (error) {
+                console.error("Error fetching foods:", error);
+                res.status(500).send({ message: "Internal server error" });
+            }
         });
 
         // post option for add a food
@@ -84,6 +102,60 @@ async function run() {
             const result = await resturantCollection.updateOne(filter, updateDoc, options);
             res.send(result);
         });
+
+        // Order a food (POST)
+        app.post('/orders', async (req, res) => {
+            const order = req.body;
+            order.orderDate = new Date(); // auto add date
+            try {
+                const result = await orderCollection.insertOne(order);
+                res.send(result);
+            } catch (err) {
+                res.status(500).send({ message: "Order creation failed" });
+            }
+        });
+
+        app.post('/orders', async (req, res) => {
+            try {
+                const order = req.body;
+                const result = await orderCollection.insertOne(order);
+                res.send(result);
+            } catch (err) {
+                console.error(err);
+                res.status(500).send({ message: 'Order failed' });
+            }
+        });
+
+
+        // Get orders by logged-in user's email
+        app.get('/orders', async (req, res) => {
+            const buyerEmail = req.query.email;
+
+            if (!buyerEmail) return res.status(400).send({ message: "Email is required" });
+
+            try {
+                const orders = await orderCollection
+                    .find({ buyerEmail })
+                    .sort({ orderDate: -1 }) // latest first
+                    .toArray();
+                res.send(orders);
+            } catch (err) {
+                res.status(500).send({ message: "Fetching orders failed" });
+            }
+        });
+
+        // Delete an order by ID
+        app.delete('/orders/:id', async (req, res) => {
+            const id = req.params.id;
+
+            try {
+                const result = await orderCollection.deleteOne({ _id: new ObjectId(id) });
+                res.send(result);
+            } catch (err) {
+                res.status(500).send({ message: "Failed to delete order" });
+            }
+        });
+
 
         // Send a ping to confirm a successful connection
         await client.db("admin").command({ ping: 1 });
