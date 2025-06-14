@@ -89,16 +89,23 @@ async function run() {
         app.put('/foods/:id', async (req, res) => {
             const id = req.params.id;
             const food = req.body;
+
             const filter = { _id: new ObjectId(id) };
             const options = { upsert: true };
             const updateDoc = {
                 $set: {
-                    name: food.name,
+                    foodName: food.foodName,
+                    foodImage: food.foodImage,
+                    category: food.category,
+                    quantity: food.quantity,
                     price: food.price,
+                    foodOrigin: food.foodOrigin,
                     description: food.description,
-                    image: food.image
-                },
+                    name: food.name,
+                    email: food.email
+                }
             };
+
             const result = await resturantCollection.updateOne(filter, updateDoc, options);
             res.send(result);
         });
