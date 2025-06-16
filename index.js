@@ -4,6 +4,13 @@ const app = express()
 require('dotenv').config();
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 
+const admin = require("firebase-admin");
+const serviceAccount = require("./resturant-management-app-service-key-from-fbase.json");
+
+
+admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount)
+});
 
 const port = process.env.PORT || 3000;
 
@@ -24,6 +31,24 @@ const client = new MongoClient(uri, {
     }
 });
 
+// function for varify firebase token
+const verifyJWT = async (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    console.log(authHeader);
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).send({ message: "Unauthorized access" });
+    }
+    const token = authHeader.split(" ")[1];
+    try {
+        const decoded = await admin.auth().verifyIdToken(token);
+        console.log("decoded token:", decoded);
+        req.user = decoded;
+        next();
+    } catch (err) {
+        return res.status(403).send({ message: "Forbidden access" });
+    }
+};
+
 async function run() {
     try {
         // Connect the client to the server	(optional starting in v4.7)
@@ -43,7 +68,7 @@ async function run() {
             res.send(foods);
         });
 
-        // get operation for find a food by id
+        // get operation for find a food by id to see details
         app.get('/foods/:id', async (req, res) => {
             const id = req.params.id;
             const query = { _id: new ObjectId(id) };
@@ -51,47 +76,81 @@ async function run() {
             res.send(food);
         });
 
-        // get operation for find foods by logged in user email
-        // app.get('/foods', async (req, res) => {
-        //     const email = req.query.email;
-        //     // const query = email ? { email: email } : {};
-        //     const query = {
-        //         foods: email
-        //     };
-        //     const cursor = resturantCollection.find(query);
-        //     const foods = await cursor.toArray();
-        //     res.send(foods);
-        // });
 
-        // ✅ Get all foods added by the logged-in user
-        app.get('/foods', async (req, res) => {
+        // Get foods added by the logged-in user via query param
+        app.get('/foodsEmail', verifyJWT, async (req, res) => {
             const email = req.query.email;
 
-            const query = email ? { email: email } : {};
+            if (!email) {
+                return res.status(400).send({ message: "User email is required" });
+            }
+
+            // email access chacking
+            if (req.user.email !== email) {
+                return res.status(403).send({ message: "Forbidden access" });
+            }
 
             try {
+                const query = { email }; // match foods where email matches user
                 const foods = await resturantCollection.find(query).toArray();
                 res.send(foods);
             } catch (error) {
-                console.error("Error fetching foods:", error);
-                res.status(500).send({ message: "Internal server error" });
+                console.error("Error fetching foods by email:", error);
+                res.status(500).send({ message: "Failed to fetch foods" });
             }
         });
 
-        // post option for add a food
-        app.post('/foods', async (req, res) => {
+
+
+        // ✅ Add new food by logged-in user
+        app.post('/foods', verifyJWT, async (req, res) => {
             const food = req.body;
-            const result = await resturantCollection.insertOne(food);
-            res.send(result);
+
+            if (!food.email) {
+                return res.status(400).send({ message: "Email is required to add food" });
+            }
+
+            try {
+                const result = await resturantCollection.insertOne(food);
+                res.send(result);
+            } catch (err) {
+                console.error("Failed to add food:", err);
+                res.status(500).send({ message: "Adding food failed" });
+            }
         });
 
+
         // put operation for update a food
-        app.put('/foods/:id', async (req, res) => {
+        // app.put('/foods/:id', verifyJWT, async (req, res) => {
+        //     const id = req.params.id;
+        //     const food = req.body;
+
+        //     const filter = { _id: new ObjectId(id) };
+        //     const options = { upsert: true };
+        //     const updateDoc = {
+        //         $set: {
+        //             foodName: food.foodName,
+        //             foodImage: food.foodImage,
+        //             category: food.category,
+        //             quantity: food.quantity,
+        //             price: food.price,
+        //             foodOrigin: food.foodOrigin,
+        //             description: food.description,
+        //             name: food.name,
+        //             email: food.email
+        //         }
+        //     };
+
+        //     const result = await resturantCollection.updateOne(filter, updateDoc, options);
+        //     res.send(result);
+        // });
+
+        app.put('/foods/:id', verifyJWT, async (req, res) => {
             const id = req.params.id;
             const food = req.body;
 
             const filter = { _id: new ObjectId(id) };
-            const options = { upsert: true };
+            const options = { upsert: true }; // ⚠️ optional, see note below
             const updateDoc = {
                 $set: {
                     foodName: food.foodName,
@@ -110,6 +169,7 @@ async function run() {
             res.send(result);
         });
 
+
         // Order a food (POST)
         app.post('/orders', async (req, res) => {
             const order = req.body;
@@ -122,20 +182,53 @@ async function run() {
             }
         });
 
+        // Order a food (POST)
         app.post('/orders', async (req, res) => {
+            const order = req.body;
+            order.orderDate = new Date();
+
+            if (!order || !order.foodId || !order.buyerEmail) {
+                return res.status(400).send({ message: "Missing required order info" });
+            }
+
             try {
-                const order = req.body;
-                const result = await orderCollection.insertOne(order);
-                res.send(result);
+                const foodId = new ObjectId(order.foodId);
+                const food = await resturantCollection.findOne({ _id: foodId });
+
+                if (!food) {
+                    return res.status(404).send({ message: "Food item not found" });
+                }
+
+                // Rule 1: Cannot buy own food
+                if (food.email === order.buyerEmail) {
+                    return res.status(403).send({ message: "You cannot purchase your own added food" });
+                }
+
+                // Rule 2: Must have enough quantity
+                if (food.quantity < order.quantity) {
+                    return res.status(400).send({ message: `Only ${food.quantity} items available` });
+                }
+
+                // 1. Create the order
+                const insertResult = await orderCollection.insertOne(order);
+
+                // 2. Update the food quantity
+                await resturantCollection.updateOne(
+                    { _id: foodId },
+                    { $inc: { quantity: -order.quantity } }
+                );
+
+                res.send(insertResult);
             } catch (err) {
-                console.error(err);
-                res.status(500).send({ message: 'Order failed' });
+                console.error("Order error:", err);
+                res.status(500).send({ message: "Order creation failed" });
             }
         });
 
 
+
         // Get orders by logged-in user's email
-        app.get('/orders', async (req, res) => {
+        app.get('/orders', verifyJWT, async (req, res) => {
             const buyerEmail = req.query.email;
 
             if (!buyerEmail) return res.status(400).send({ message: "Email is required" });
@@ -143,7 +236,7 @@ async function run() {
             try {
                 const orders = await orderCollection
                     .find({ buyerEmail })
-                    .sort({ orderDate: -1 }) // latest first
+                    .sort({ orderDate: -1 })
                     .toArray();
                 res.send(orders);
             } catch (err) {
@@ -167,7 +260,8 @@ async function run() {
         // Send a ping to confirm a successful connection
         await client.db("admin").command({ ping: 1 });
         console.log("Pinged your deployment. You successfully connected to MongoDB!");
-    } finally {
+    }
+    finally {
         // Ensures that the client will close when you finish/error
         // await client.close();
     }
