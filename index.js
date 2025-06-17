@@ -63,11 +63,35 @@ async function run() {
         // find order collection
         const orderCollection = client.db("resturentManagement").collection("orders");
 
+        // find users collection
+        const collection = client.db("resturentManagement").collection("users");
+
         // get opertion for find all foods
+        // app.get('/foods', async (req, res) => {
+        //     const query = {};
+        //     const cursor = resturantCollection.find(query);
+        //     const foods = await cursor.toArray();
+        //     res.send(foods);
+        // });
+
         app.get('/foods', async (req, res) => {
             const query = {};
             const cursor = resturantCollection.find(query);
             const foods = await cursor.toArray();
+
+            // 🧠 Bubble Sort: Highest purchasedCount → Lowest
+            for (let i = 0; i < foods.length - 1; i++) {
+                for (let j = 0; j < foods.length - i - 1; j++) {
+                    const current = foods[j].purchasedCount || 0;
+                    const next = foods[j + 1].purchasedCount || 0;
+
+                    if (current < next) {
+                        // Swap
+                        [foods[j], foods[j + 1]] = [foods[j + 1], foods[j]];
+                    }
+                }
+            }
+
             res.send(foods);
         });
 
@@ -122,32 +146,101 @@ async function run() {
             }
         });
 
+        // post for store user data
+        app.post('/users', async (req, res) => {
+            try {
+                const { email } = req.body;
+
+                if (!email) {
+                    return res.status(400).json({ message: 'Email is required' });
+                }
+
+                const result = await collection.insertOne({ email });
+
+                res.status(201).json({
+                    message: 'User inserted successfully',
+                    userId: result.insertedId,
+                });
+            } catch (error) {
+                console.error('Insert error:', error);
+                res.status(500).json({ message: 'Internal server error' });
+            }
+        });
+
+        // put operation for store purchase food data
+
+        app.put('/purchaseFood', async (req, res) => {
+            const { name, email, quantity } = req.body;
+            console.log("1")
+
+            if (!name) {
+                return res.status(400).json({ message: 'Product name is required' });
+            }
+            console.log("2")
+
+            try {
+                const product = await resturantCollection.findOne({ foodName: name });
+                console.log("3")
+
+                if (!product) {
+                    return res.status(404).json({ message: 'Product not found' });
+                }
+                console.log("4")
+
+                if (product.availabilityCount <= 0) {
+                    return res.status(400).json({ message: 'Product is out of stock' });
+                }
+                console.log("5")
+
+                const result = await resturantCollection.updateOne(
+                    { foodName: name },
+                    {
+                        $inc: {
+                            purchaseCount: quantity,
+                            availabilityCount: -quantity
+                        },
+                    }
+                );
+
+                console.log("6")
+                const food = await resturantCollection.findOne({ foodName: name });
+                console.log("7")
+
+                if (!food) {
+                    return res.status(404).json({ message: 'Food not found' });
+                }
+                console.log("8")
+
+
+                const { _id, ...restFood } = food;
+                await orderCollection.insertOne({ ...restFood, email });
+                console.log("9")
+
+                res.status(200).json({ message: 'Product updated successfully', result });
+            } catch (error) {
+                console.error('Update error:', error);
+                res.status(500).json({ message: 'Server error' });
+            }
+        });
+
+        // get operation for find logged in user ordered foods
+        app.get('/orderedFoods', verifyJWT, async (req, res) => {
+            const email = req.query.email;
+
+            if (!email) {
+                return res.status(400).json({ message: 'Email is required' });
+            }
+
+            try {
+                const orderedFoods = await orderCollection.find({ email }).toArray();
+                res.status(200).json(orderedFoods);
+            } catch (error) {
+                console.error('Error fetching ordered foods:', error);
+                res.status(500).json({ message: 'Internal server error' });
+            }
+        });
 
         // put operation for update a food
-        // app.put('/foods/:id', verifyJWT, async (req, res) => {
-        //     const id = req.params.id;
-        //     const food = req.body;
-
-        //     const filter = { _id: new ObjectId(id) };
-        //     const options = { upsert: true };
-        //     const updateDoc = {
-        //         $set: {
-        //             foodName: food.foodName,
-        //             foodImage: food.foodImage,
-        //             category: food.category,
-        //             quantity: food.quantity,
-        //             price: food.price,
-        //             foodOrigin: food.foodOrigin,
-        //             description: food.description,
-        //             name: food.name,
-        //             email: food.email
-        //         }
-        //     };
-
-        //     const result = await resturantCollection.updateOne(filter, updateDoc, options);
-        //     res.send(result);
-        // });
-
         app.put('/foods/:id', verifyJWT, async (req, res) => {
             const id = req.params.id;
             const food = req.body;
@@ -174,54 +267,109 @@ async function run() {
 
 
         // Order a food (POST)
-        app.post('/orders', async (req, res) => {
-            const order = req.body;
-            order.orderDate = new Date(); // auto add date
-            try {
-                const result = await orderCollection.insertOne(order);
-                res.send(result);
-            } catch (err) {
-                res.status(500).send({ message: "Order creation failed" });
-            }
-        });
+        // app.post('/orders', async (req, res) => {
+        //     const order = req.body;
+        //     order.orderDate = new Date(); // auto add date
+        //     try {
+        //         const result = await orderCollection.insertOne(order);
+        //         res.send(result);
+        //     } catch (err) {
+        //         res.status(500).send({ message: "Order creation failed" });
+        //     }
+        // });
 
         // Order a food (POST)
+        // app.post('/orders', async (req, res) => {
+        //     const order = req.body;
+        //     order.orderDate = new Date();
+
+        //     if (!order || !order.foodId || !order.buyerEmail) {
+        //         return res.status(400).send({ message: "Missing required order info" });
+        //     }
+
+        //     try {
+        //         const foodId = new ObjectId(order.foodId);
+        //         const food = await resturantCollection.findOne({ _id: foodId });
+
+        //         if (!food) {
+        //             return res.status(404).send({ message: "Food item not found" });
+        //         }
+
+        //         // Rule 1: Cannot buy own food
+        //         if (food.email === order.buyerEmail) {
+        //             return res.status(403).send({ message: "You cannot purchase your own added food" });
+        //         }
+
+        //         // Rule 2: Must have enough quantity
+        //         if (food.quantity < order.quantity) {
+        //             return res.status(400).send({ message: `Only ${food.quantity} items available` });
+        //         }
+
+        //         // 1. Create the order
+        //         const insertResult = await orderCollection.insertOne(order);
+
+        //         // 2. Update the food quantity
+        //         await resturantCollection.updateOne(
+        //             { _id: foodId },
+        //             { $inc: { quantity: -order.quantity } }
+        //         );
+
+        //         res.send(insertResult);
+        //     } catch (err) {
+        //         console.error("Order error:", err);
+        //         res.status(500).send({ message: "Order creation failed" });
+        //     }
+        // });
+
+        // ✅ POST: Place an order
         app.post('/orders', async (req, res) => {
             const order = req.body;
+
+            // ✅ Auto-add order date
             order.orderDate = new Date();
 
-            if (!order || !order.foodId || !order.buyerEmail) {
+            // ✅ Validate required fields
+            if (!order || !order.foodId || !order.buyerEmail || !order.quantity) {
                 return res.status(400).send({ message: "Missing required order info" });
+            }
+
+            // ✅ Ensure quantity is a number
+            order.quantity = parseInt(order.quantity);
+            if (isNaN(order.quantity) || order.quantity <= 0) {
+                return res.status(400).send({ message: "Invalid quantity" });
             }
 
             try {
                 const foodId = new ObjectId(order.foodId);
                 const food = await resturantCollection.findOne({ _id: foodId });
 
+                // ❌ Food not found
                 if (!food) {
                     return res.status(404).send({ message: "Food item not found" });
                 }
 
-                // Rule 1: Cannot buy own food
+                // ❌ User trying to buy their own food
                 if (food.email === order.buyerEmail) {
                     return res.status(403).send({ message: "You cannot purchase your own added food" });
                 }
 
-                // Rule 2: Must have enough quantity
+                // ❌ Not enough quantity available (or 0)
                 if (food.quantity < order.quantity) {
-                    return res.status(400).send({ message: `Only ${food.quantity} items available` });
+                    return res.status(400).send({ message: `Only ${food.quantity} item(s) available` });
                 }
 
-                // 1. Create the order
+                // ✅ Step 1: Create order
                 const insertResult = await orderCollection.insertOne(order);
 
-                // 2. Update the food quantity
+                // ✅ Step 2: Decrease food quantity
                 await resturantCollection.updateOne(
                     { _id: foodId },
                     { $inc: { quantity: -order.quantity } }
                 );
 
+                // ✅ Respond success
                 res.send(insertResult);
+
             } catch (err) {
                 console.error("Order error:", err);
                 res.status(500).send({ message: "Order creation failed" });
@@ -247,6 +395,21 @@ async function run() {
             }
         });
 
+        // ✅ Get number of orders for a specific foodId
+        app.get('/orders/count/:foodId', async (req, res) => {
+            const foodId = req.params.foodId;
+            if (!foodId) return res.status(400).send({ message: "foodId is required" });
+
+            try {
+                const count = await orderCollection.countDocuments({ foodId });
+                res.send({ count });
+            } catch (err) {
+                console.error("Order count error:", err);
+                res.status(500).send({ message: "Failed to get order count" });
+            }
+        });
+
+
         // Delete an order by ID
         app.delete('/orders/:id', async (req, res) => {
             const id = req.params.id;
@@ -265,7 +428,6 @@ async function run() {
         // console.log("Pinged your deployment. You successfully connected to MongoDB!");
     }
     finally {
-        // Ensures that the client will close when you finish/error
         // await client.close();
     }
 }
