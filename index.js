@@ -38,7 +38,7 @@ const client = new MongoClient(uri, {
 const verifyJWT = async (req, res, next) => {
     const authHeader = req.headers.authorization;
     console.log(authHeader);
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    if (!authHeader && !authHeader.startsWith("Bearer ")) {
         return res.status(401).send({ message: "Unauthorized access" });
     }
     const token = authHeader.split(" ")[1];
@@ -85,7 +85,7 @@ async function run() {
                     const current = foods[j].purchasedCount || 0;
                     const next = foods[j + 1].purchasedCount || 0;
 
-                    if (current < next) {
+                    if (current > next) {
                         // Swap
                         [foods[j], foods[j + 1]] = [foods[j + 1], foods[j]];
                     }
@@ -132,6 +132,7 @@ async function run() {
         // ✅ Add new food by logged-in user
         app.post('/foods', verifyJWT, async (req, res) => {
             const food = req.body;
+            food.price = parseInt(food.price);
 
             if (!food.email) {
                 return res.status(400).send({ message: "Email is required to add food" });
@@ -197,7 +198,7 @@ async function run() {
                     {
                         $inc: {
                             purchaseCount: quantity,
-                            availabilityCount: -quantity
+                            availabilityCount: -1
                         },
                     }
                 );
@@ -244,6 +245,7 @@ async function run() {
         app.put('/foods/:id', verifyJWT, async (req, res) => {
             const id = req.params.id;
             const food = req.body;
+            food.price = parseInt(food.price);
 
             const filter = { _id: new ObjectId(id) };
             const options = { upsert: true }; // ⚠️ optional, see note below
@@ -254,7 +256,7 @@ async function run() {
                     category: food.category,
                     quantity: food.quantity,
                     price: food.price,
-                    foodOrigin: food.foodOrigin,
+                    foodOrigin: food.origin,
                     description: food.description,
                     name: food.name,
                     email: food.email
@@ -354,7 +356,7 @@ async function run() {
                 }
 
                 // ❌ Not enough quantity available (or 0)
-                if (food.quantity < order.quantity) {
+                if (food.quantity <= order.quantity) {
                     return res.status(400).send({ message: `Only ${food.quantity} item(s) available` });
                 }
 
@@ -401,7 +403,7 @@ async function run() {
             if (!foodId) return res.status(400).send({ message: "foodId is required" });
 
             try {
-                const count = await orderCollection.countDocuments({ foodId });
+                const count = await orderCollection.countDocuments({ _id: foodId });
                 res.send({ count });
             } catch (err) {
                 console.error("Order count error:", err);
@@ -415,7 +417,7 @@ async function run() {
             const id = req.params.id;
 
             try {
-                const result = await orderCollection.deleteOne({ _id: new ObjectId(id) });
+                const result = await orderCollection.deleteOne({ foodId: id });
                 res.send(result);
             } catch (err) {
                 res.status(500).send({ message: "Failed to delete order" });
