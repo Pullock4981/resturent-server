@@ -443,3 +443,5 @@ app.get('/', (req, res) => {
 app.listen(port, () => {
     console.log(`Resturant is opening on port ${port}`)
 })
+
+module.exports = app;
